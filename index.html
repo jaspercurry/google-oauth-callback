@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Google OAuth callback</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+           max-width: 480px; margin: 2rem auto; padding: 1rem;
+           line-height: 1.5; color: #222; }
+    h1 { margin-bottom: 0.25em; font-size: 1.4em; }
+    .sub { color: #666; margin-top: 0; }
+    code, pre { background: #f4f4f4; padding: 0.5rem;
+                border-radius: 4px; word-break: break-all;
+                font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                font-size: 0.9em; }
+    pre { white-space: pre-wrap; }
+    button { padding: 0.5rem 1rem; font-size: 1em;
+             background: #1a73e8; color: white; border: 0;
+             border-radius: 4px; cursor: pointer; }
+    .fallback { display: none; margin-top: 1.5rem; }
+    .fallback.show { display: block; }
+    footer { margin-top: 3rem; font-size: 0.85em; color: #666;
+             border-top: 1px solid #eee; padding-top: 1rem; }
+    a { color: #1a73e8; }
+    .err { background: #ffe8e8; border: 1px solid #d99;
+           padding: 0.6em 0.8em; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Connecting…</h1>
+  <p class="sub" id="status">Returning the authorization.</p>
+
+  <div id="fallback" class="fallback">
+    <p>The target device isn't reachable from this browser. That can
+       happen on cellular or a different Wi-Fi network than the device.</p>
+    <p>On a device that's on the same Wi-Fi as the target, open this URL
+       to finish the connection:</p>
+    <pre id="full-url-display"></pre>
+    <button onclick="copyUrl()">Copy URL</button>
+    <span id="copied-url" style="margin-left:0.6em; color:#1a73e8; display:none;">Copied!</span>
+  </div>
+
+  <div id="error-block" style="display:none">
+    <p class="err" id="error-msg"></p>
+    <p>Reopen the connect page on your device and try again.</p>
+  </div>
+
+  <footer>
+    Static page that forwards a Google OAuth code to a device on a
+    local network. No data is stored. No analytics.
+    <a href="https://github.com/jaspercurry/google-oauth-callback">View source</a>.
+  </footer>
+
+  <script>
+    // Read the OAuth response and the local-host hint from the query
+    // string. `host` is the mDNS name of the device that initiated the
+    // flow — it's part of the redirect URI registered with Google, so
+    // each user with a different hostname registers a different URI
+    // and this static page works for all of them unchanged.
+    const params = new URLSearchParams(window.location.search);
+    const error = params.get('error');
+    const host = params.get('host');
+    const code = params.get('code');
+
+    // Restrict `host` to mDNS names (e.g., `foo.local`). Prevents this
+    // page from being abused as an open redirector if someone crafts a
+    // link with a malicious `host` value — it can only point at a name
+    // resolvable on a local network.
+    const HOST_RE = /^[a-z0-9][a-z0-9-]{0,62}\.local$/i;
+    const CALLBACK_PATH = '/google/callback';
+
+    function showError(msg) {
+      document.getElementById('status').style.display = 'none';
+      document.getElementById('error-msg').textContent = msg;
+      document.getElementById('error-block').style.display = 'block';
+    }
+
+    function showFallback(fullUrl) {
+      document.getElementById('status').textContent =
+        "Auto-redirect didn't complete. Pick up where you left off below.";
+      document.getElementById('full-url-display').textContent = fullUrl;
+      document.getElementById('fallback').classList.add('show');
+    }
+
+    if (!host || !HOST_RE.test(host)) {
+      showError('Missing or invalid host parameter.');
+    } else if (error) {
+      // Forward errors too — the local device's callback handler
+      // surfaces them with better context than this page can.
+      const pass = new URLSearchParams(params);
+      pass.delete('host');
+      const target = 'http://' + host + CALLBACK_PATH + '?' + pass.toString();
+      window.location.href = target;
+      setTimeout(function () { showFallback(target); }, 4000);
+    } else if (!code) {
+      showError('No authorization code received.');
+    } else {
+      // Forward every OAuth param Google returned (code, state, scope,
+      // authuser, prompt, etc.) — pass-through is safer than enumerating,
+      // since Google has added params over the years and may add more.
+      // We strip `host` because that's our own routing hint, not Google's.
+      const pass = new URLSearchParams(params);
+      pass.delete('host');
+      // Cross-scheme nav (HTTPS → HTTP) is a normal cross-origin navigation;
+      // mixed-content rules apply to subresource fetches, not navigations.
+      const target = 'http://' + host + CALLBACK_PATH + '?' + pass.toString();
+      window.location.href = target;
+
+      // If the device isn't reachable (cellular, different Wi-Fi, mDNS
+      // filtered), the navigation lands on a connection error. After
+      // 4s, surface a fallback: show the full URL so the user can open
+      // it on any device that IS on the same network.
+      setTimeout(function () {
+        showFallback(target);
+      }, 4000);
+    }
+
+    function copyUrl() {
+      const text = document.getElementById('full-url-display').textContent;
+      navigator.clipboard.writeText(text).then(function () {
+        const c = document.getElementById('copied-url');
+        c.style.display = 'inline';
+        setTimeout(function () { c.style.display = 'none'; }, 1800);
+      });
+    }
+  </script>
+</body>
+</html>
